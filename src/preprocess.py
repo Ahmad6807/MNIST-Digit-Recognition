@@ -100,8 +100,8 @@ def preprocess_for_web(image_array: np.ndarray,
 
     Steps:
         1. Convert to grayscale if needed.
-        2. Resize to 28x28 using INTER_AREA.
-        3. Auto-invert if mean pixel > threshold (assumes dark-on-light input).
+        2. Auto-invert if mean pixel > threshold (assumes dark-on-light input).
+        3. Crop to the ink box and center the digit, then resize to 28x28.
         4. Normalize to [0, 1].
         5. Add batch and channel dimensions.
     """
@@ -139,15 +139,58 @@ def preprocess_for_web(image_array: np.ndarray,
         else:
             gray = np.clip(gray, 0, 255).astype(np.uint8)
 
-    resized = cv2.resize(gray, (28, 28), interpolation=cv2.INTER_AREA)
+    if np.mean(gray) > invert_threshold:
+        gray = 255 - gray
 
-    if np.mean(resized) > invert_threshold:
-        resized = 255 - resized
+    resized = _crop_and_center_digit(gray)
 
     normalized = resized.astype(np.float32) / 255.0
     result = np.expand_dims(normalized, axis=(0, -1))
 
     return result
+
+
+def _crop_and_center_digit(gray: np.ndarray, ink_threshold: int = 30) -> np.ndarray:
+    """Crop to the ink box and put the digit in the middle of a 28x28 image.
+
+    A photo often has a large border or the digit is not centered. This step
+    makes the image look like the MNIST training images, which lifts accuracy
+    on real input. A nearly empty or fully covered image is only resized.
+    """
+    import cv2
+
+    mask = gray > ink_threshold
+    coverage = float(mask.mean())
+    # Skip empty images, images with very few ink pixels, and full images.
+    if int(mask.sum()) < 6 or coverage > 0.85:
+        return cv2.resize(gray, (28, 28), interpolation=cv2.INTER_AREA)
+
+    rows = np.flatnonzero(mask.any(axis=1))
+    cols = np.flatnonzero(mask.any(axis=0))
+    crop = gray[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+
+    height, width = crop.shape
+    scale = 20.0 / max(height, width)
+    new_height = max(1, int(round(height * scale)))
+    new_width = max(1, int(round(width * scale)))
+    resized = cv2.resize(crop, (new_width, new_height), interpolation=cv2.INTER_AREA)
+
+    canvas = np.zeros((28, 28), dtype=np.uint8)
+    top = (28 - new_height) // 2
+    left = (28 - new_width) // 2
+    canvas[top:top + new_height, left:left + new_width] = resized
+
+    mass = canvas > ink_threshold
+    if mass.any():
+        ys, xs = np.nonzero(mass)
+        shift_y = int(round(13.5 - ys.mean()))
+        shift_x = int(round(13.5 - xs.mean()))
+        if shift_y or shift_x:
+            matrix = np.float32([[1, 0, shift_x], [0, 1, shift_y]])
+            canvas = cv2.warpAffine(canvas, matrix, (28, 28),
+                                    flags=cv2.INTER_LINEAR, borderValue=0)
+
+    return canvas
 
 
 def generate_synthetic_digit(digit: int,

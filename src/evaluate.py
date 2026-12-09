@@ -139,7 +139,7 @@ def _plot_error_examples(x_test: np.ndarray, y_true: np.ndarray,
     print(f"Error examples saved to {save_path}")
 
 
-def compare_with_baseline(cnn_accuracy: float, cnn_train_time: float,
+def compare_with_baseline(cnn_accuracy: float, cnn_train_time: Optional[float] = None,
                           baseline_metrics_path: str = "reports/baseline_metrics.json",
                           save_path: str = "reports/comparison_table.md") -> str:
     """Generate comparison table between CNN and baseline model."""
@@ -154,10 +154,11 @@ def compare_with_baseline(cnn_accuracy: float, cnn_train_time: float,
             "train_time_seconds": 0
         }
 
+    cnn_time = f"{cnn_train_time:.1f}s" if cnn_train_time is not None else "not recorded"
     comparison = f"""| Model | Test Accuracy | Train Time | Inference Time |
 |-------|--------------|------------|----------------|
 | Baseline {baseline.get('model_type', 'LR')} | {baseline.get('val_accuracy', 0):.4f} | {baseline.get('train_time_seconds', 0):.1f}s | {baseline.get('inference_time_seconds', 0):.4f}s |
-| CNN | {cnn_accuracy:.4f} | {cnn_train_time:.1f}s | < 50ms |
+| CNN | {cnn_accuracy:.4f} | {cnn_time} | < 50ms |
 """
 
     with open(save_path, 'w') as f:
@@ -202,4 +203,5 @@ if __name__ == "__main__":
     model.summary()
 
     print("Evaluating...")
-    evaluate_model(model, processed["x_test_proc"], processed["y_test_oh"])
+    results = evaluate_model(model, processed["x_test_proc"], processed["y_test_oh"])
+    compare_with_baseline(results["test_accuracy"])

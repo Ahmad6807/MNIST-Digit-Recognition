@@ -48,16 +48,20 @@ except Exception as e:
 # Test 3: Verify file structure
 print("=== File Structure ===")
 expected_files = [
-    "src/__init__.py", "src/app.py", "src/baseline_model.py",
+    "app.py", "src/__init__.py", "src/app.py", "src/baseline_model.py",
     "src/cnn_model.py", "src/config_loader.py", "src/data_loader.py",
-    "src/evaluate.py", "src/predict.py", "src/preprocess.py", "src/train.py",
+    "src/evaluate.py", "src/model_runtime.py", "src/predict.py",
+    "src/preprocess.py", "src/train.py",
     "tests/test_app.py", "tests/test_baseline.py", "tests/test_cnn.py",
-    "tests/test_data_loader.py", "tests/test_evaluate.py", "tests/test_predict.py",
+    "tests/test_data_loader.py", "tests/test_evaluate.py",
+    "tests/test_model_runtime.py", "tests/test_predict.py",
     "tests/test_preprocess.py", "tests/test_train.py",
     "notebooks/EDA.ipynb", "scripts/generate_accessibility_templates.py",
-    "scripts/train_baseline.py", "config.yaml", "requirements.txt",
-    "requirements-dev.txt", "vercel.json", "README.md", ".gitignore",
-    "conftest.py", "assets/accessibility/", "scripts/validate_imports.py"
+    "scripts/export_model.py", "scripts/train_baseline.py", "config.yaml",
+    "requirements.txt", "requirements-dev.txt", "vercel.json", ".vercelignore",
+    "Dockerfile", "LICENSE", ".github/workflows/ci.yml", "README.md", ".gitignore",
+    "conftest.py", "assets/accessibility/",
+    "reports/evaluation_metrics.json", "reports/comparison_table.md"
 ]
 for f in expected_files:
     path = f
@@ -73,21 +77,28 @@ for f in expected_files:
         results["errors"].append(f"Missing: {f}")
 print(f"  File structure: {sum(1 for f in expected_files if os.path.exists(f.rstrip('/')) or os.path.isdir(f.rstrip('/')))}/{len(expected_files)} exist")
 
-# Test 4: Validate requirements.txt
+# Test 4: Validate requirements files
 print("=== Requirements ===")
 with open("requirements.txt") as f:
     pkgs = [l.strip() for l in f if l.strip() and not l.startswith("#")]
-required_packages = ["numpy", "pandas", "tensorflow", "gradio", "pyyaml"]
+with open("requirements-dev.txt") as f:
+    dev_pkgs = [l.strip() for l in f if l.strip() and not l.startswith("#")]
+required_packages = ["numpy", "pandas", "opencv-python-headless", "gradio", "fastapi", "pyyaml", "ai-edge-litert"]
+required_dev_packages = ["tensorflow", "scikit-learn", "pytest"]
 missing_packages = [
     pkg for pkg in required_packages
     if not any(line.lower().startswith(pkg) for line in pkgs)
+]
+missing_packages += [
+    pkg for pkg in required_dev_packages
+    if not any(line.lower().startswith(pkg) for line in dev_pkgs)
 ]
 if not missing_packages:
     results["passed"] += 1
 else:
     results["failed"] += 1
-    results["errors"].append(f"requirements.txt missing: {', '.join(missing_packages)}")
-print(f"  {len(pkgs)} packages specified")
+    results["errors"].append(f"requirements files missing: {', '.join(missing_packages)}")
+print(f"  {len(pkgs)} runtime packages, {len(dev_pkgs)} dev packages specified")
 
 # Test 5: Verify README sections
 print("=== README ===")

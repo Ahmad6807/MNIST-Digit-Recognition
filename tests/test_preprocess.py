@@ -117,6 +117,29 @@ class TestPreprocessForWeb:
         with pytest.raises(ValueError, match="No image provided"):
             preprocess_for_web(None)
 
+    def test_preprocess_centers_offset_digit(self):
+        # A digit in the top-left corner must move to the middle.
+        img = np.zeros((200, 200), dtype=np.uint8)
+        img[10:60, 10:60] = 255
+        result = preprocess_for_web(img)
+        ys, xs = np.nonzero(result[0, :, :, 0] > 0.2)
+        assert len(ys) > 0
+        assert abs(float(ys.mean()) - 13.5) < 3.5
+        assert abs(float(xs.mean()) - 13.5) < 3.5
+
+    def test_preprocess_crops_border(self):
+        # A thick white border must not shrink the digit.
+        img = np.zeros((300, 300), dtype=np.uint8)
+        img[140:160, 140:160] = 255
+        result = preprocess_for_web(img)
+        assert result[0, :, :, 0].max() > 0.9
+        assert int((result[0, :, :, 0] > 0.2).sum()) > 100
+
+    def test_preprocess_blank_stays_blank(self):
+        img = np.zeros((280, 280), dtype=np.uint8)
+        result = preprocess_for_web(img)
+        assert float(result.max()) < 0.05
+
 
 class TestAccessibilityTemplates:
     def test_generate_synthetic_digit(self):

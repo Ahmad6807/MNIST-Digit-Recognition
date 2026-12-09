@@ -32,9 +32,13 @@ source venv/bin/activate          # Linux/Mac
 # venv\Scripts\activate           # Windows
 
 python -m pip install --upgrade pip
-pip install -r requirements.txt
-pip install -r requirements-dev.txt  # Training, evaluation, and tests
+pip install -r requirements.txt      # Web app and CLI inference only
+pip install -r requirements-dev.txt  # Also training, evaluation and tests
 ```
+
+The versions are pinned, so an install gives the same packages that were tested.
+`requirements.txt` has no TensorFlow. The web app uses the small TFLite model and
+the `ai-edge-litert` runtime, which keeps the deploy package small.
 
 If installation reports that no TensorFlow distribution is available, check
 `python --version` and use Python 3.10, 3.11, or 3.12 to create the environment.
@@ -73,11 +77,21 @@ python src/evaluate.py --model models/best_cnn_model.keras
 ```
 
 Generates:
-- `reports/evaluation_metrics.json` — per-class metrics
+- `reports/evaluation_metrics.json` — test accuracy and per-class metrics
 - `reports/confusion_matrix.png` — heatmap
 - `reports/error_examples.png` — 20 misclassified samples
+- `reports/comparison_table.md` — CNN against the baseline model
 
-### 4. CLI Inference
+### 4. Export the small web model
+
+```bash
+python scripts/export_model.py
+```
+
+Writes `models/mnist_cnn.tflite` (about 1.6 MB) and prints the TFLite accuracy
+next to the Keras accuracy. The web app uses this file when it exists.
+
+### 5. CLI Inference
 
 ```bash
 python src/predict.py path/to/digit.png
@@ -85,7 +99,7 @@ python src/predict.py path/to/digit.png --model models/best_cnn_model.keras
 python src/predict.py path/to/digit.png --all   # Show all class probabilities
 ```
 
-### 5. Web App (Gradio)
+### 6. Web App (Gradio)
 
 ```bash
 python src/app.py
@@ -98,19 +112,34 @@ Opens at `http://localhost:7860` with:
 - **Accessibility:** Type a digit 0-9 for synthetic prediction
 - **Error handling:** Empty input, invalid files, model failures
 
+The model loads on the first prediction, not at start-up. This keeps the cold
+start short on serverless hosts.
+
+### 7. Docker
+
+The image uses the small TFLite model. Export it first:
+
+```bash
+python scripts/export_model.py
+docker build -t mnist-digit-recognition .
+docker run -p 7860:7860 mnist-digit-recognition
+```
+
 ## Project Structure
 
 ```
 mnist-digit-recognition/
+├── .github/workflows/ci.yml # Tests and project checks on push and pull request
 ├── assets/
 │   └── accessibility/       # Pre-stored digit templates for accessibility
 ├── data/                    # Raw & processed data (gitignored)
 ├── logs/                    # TensorBoard logs, training metrics CSV
-├── models/                  # Best CNN checkpoint is included for Vercel inference
+├── models/                  # CNN checkpoint (.keras) and web model (.tflite)
 ├── notebooks/
 │   └── EDA.ipynb            # Exploratory Data Analysis
-├── reports/                 # Generated figures, metrics, comparisons
+├── reports/                 # Measured metrics, figures, comparison table
 ├── scripts/
+│   ├── export_model.py      # Convert the CNN to TFLite
 │   ├── generate_accessibility_templates.py
 │   ├── train_baseline.py    # Logistic Regression baseline training
 │   └── validate_project.py  # Project structure checks
@@ -122,30 +151,32 @@ mnist-digit-recognition/
 │   ├── config_loader.py     # YAML configuration loader
 │   ├── data_loader.py       # MNIST dataset loading & validation
 │   ├── evaluate.py          # Test evaluation & metrics
-│   ├── predict.py            # CLI inference tool
+│   ├── model_runtime.py     # Keras and TFLite model loader
+│   ├── predict.py           # CLI inference tool
 │   ├── preprocess.py        # Preprocessing pipeline
 │   └── train.py             # Training orchestrator
-├── tests/
-│   ├── test_data_loader.py
-│   ├── test_preprocess.py
-│   ├── test_baseline.py
-│   ├── test_cnn.py
-│   ├── test_train.py
-│   ├── test_evaluate.py
-│   ├── test_predict.py
-│   └── test_app.py
+├── tests/                   # Unit tests for every module
+├── app.py                   # Root ASGI entrypoint for Vercel
 ├── config.yaml              # Centralized configuration
 ├── conftest.py              # Pytest configuration
-├── requirements.txt         # Pinned dependencies
+├── Dockerfile               # Container image for the web app
+├── LICENSE                  # MIT license for this code
+├── requirements.txt         # Pinned runtime dependencies
+├── requirements-dev.txt     # Pinned training and test dependencies
 └── README.md
 ```
 
 ### Deploy on Vercel
 
-The Gradio interface is exposed as an ASGI application from `src/app.py` for
-Vercel's Python runtime. Include `models/best_cnn_model.keras` in the Git
-repository so deployed predictions have a trained model. Other generated model
-files and non-runtime assets are excluded from the deployed function.
+The Gradio interface is exposed as an ASGI application in `src/app.py`, and the
+root `app.py` re-exports it for the Vercel Python runtime. Only the runtime
+files go to the function: `config.yaml`, `src/`, `assets/` and
+`models/mnist_cnn.tflite`. The Keras checkpoint, tests, notebooks and data are
+excluded by `vercel.json` and `.vercelignore`.
+
+```bash
+vercel deploy --prod
+```
 
 ## Architecture
 
@@ -175,28 +206,40 @@ Raw (uint8) → Normalize [0,1] → Reshape (28,28,1) → One-hot encode
 ### Inference Flow (CLI & Web share same preprocessing)
 
 ```
-Image → Grayscale → Resize 28×28 → Auto-invert → Normalize → Predict → Result
+Image → Grayscale → Auto-invert → Crop to ink box → Center digit
+→ Resize 28×28 → Normalize → Predict → Result
 ```
+
+The crop and center step makes a photo or a drawing look like the MNIST
+training images. A digit with a large border or an off-center digit still lands
+in the middle of the 28×28 frame.
 
 ## Results
 
-| Model | Test Accuracy | Train Time | Inference Time | Model Size |
-|-------|--------------|------------|----------------|------------|
-| Logistic Regression | ~92.5% | ~45s | < 10ms | ~6 MB |
-| CNN (this project) | **≥ 99.0%** | ~12min (GPU) | < 50ms CPU / < 5ms GPU | ~6.5 MB |
+These numbers come from the files in `reports/`, not from estimates.
+
+| Model | Accuracy | Train Time | Inference Time | Model Size |
+|-------|----------|------------|----------------|------------|
+| Logistic Regression (baseline) | 92.15% (validation) | 82.5s (CPU) | 0.007s for 10K images | ~6 MB |
+| CNN (Keras) | **99.26% (test)** | ~12min (GPU) | < 50ms per image | 19 MB |
+| CNN (TFLite, web app) | 99.26% (test) | — | < 50ms per image | 1.6 MB |
+
+The TFLite export matches the Keras model on the test digits. See
+`reports/evaluation_metrics.json` and `reports/comparison_table.md`.
 
 ## Performance
 
 - **Inference:** < 50ms on CPU, < 5ms on GPU (single image)
 - **Training:** < 1hr on NVIDIA T4, < 3hr on CPU
-- **Model size:** < 10 MB
+- **Web model size:** 1.6 MB (TFLite)
 
 ## Reproducibility
 
 - All random seeds fixed (Python, NumPy, TensorFlow)
 - Data splits are deterministic (stratified, seed=42)
-- Pinned versions in `requirements.txt`
+- Exact versions pinned in `requirements.txt` and `requirements-dev.txt`
 - TensorFlow deterministic ops enabled (`TF_DETERMINISTIC_OPS=1`)
+- CI runs the tests and the project checks on every push and pull request
 
 ## Configuration
 
@@ -205,18 +248,24 @@ All training and inference parameters are in `config.yaml`. Key sections:
 - `data.source`: "tf" or "csv"
 - `preprocessing.augmentation.enabled`: Toggle data augmentation
 - `training`: Epochs, batch size, callbacks
-- `inference`: Model path, invert threshold
+- `inference.model_path`: Keras model for the CLI
+- `inference.web_model_path`: Small TFLite model for the web app
+- `inference.invert_threshold`, `inference.ink_threshold`: Image preparation
 - `web`: Gradio host, port, file size limits
 
 ## Testing
 
 ```bash
 pytest tests/ -v
+python scripts/validate_project.py
 ```
 
-Runs unit tests for data loading, preprocessing, model architecture, training, evaluation, and inference.
+Runs unit tests for data loading, preprocessing, model architecture, training,
+evaluation, inference and the model loader.
 
 ## License
+
+The code in this repository is available under the [MIT License](LICENSE).
 
 This project uses the MNIST dataset which is available under the terms of the [Creative Commons Attribution-ShareAlike 4.0 International License](https://creativecommons.org/licenses/by-sa/4.0/) (CC BY-SA 4.0) by Yann LeCun and Corinna Cortes.
 
@@ -225,5 +274,3 @@ This project uses the MNIST dataset which is available under the terms of the [C
 - ONNX model export
 - Batch inference for multiple images
 - Model switching (CNN vs baseline) in web UI
-- Docker containerization
-- CI/CD pipeline with automated testing

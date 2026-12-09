@@ -1,0 +1,15 @@
+.venv
+venv
+env
+data
+logs
+notebooks
+tests
+reports
+__pycache__
+**/__pycache__
+.pytest_cache
+*.ipynb
+models/*.keras
+models/*.pkl
+models/*.h5

@@ -30,6 +30,12 @@ logs/
 reports/*.png
 reports/*.json
 reports/*.md
+# Keep the measured evaluation results in version control
+!reports/evaluation_metrics.json
+!reports/baseline_metrics.json
+!reports/comparison_table.md
+!reports/confusion_matrix.png
+!reports/error_examples.png
 
 # Jupyter notebooks checkpoints
 notebooks/.ipynb_checkpoints/

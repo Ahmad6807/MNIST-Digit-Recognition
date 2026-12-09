@@ -52,8 +52,10 @@ evaluation:
 
 inference:
   model_path: "models/best_cnn_model.keras"
+  web_model_path: "models/mnist_cnn.tflite"
   image_size: [28, 28]
   invert_threshold: 127
+  ink_threshold: 30
 
 web:
   framework: "gradio"

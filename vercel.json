@@ -1,8 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "src/app.py": {
-      "excludeFiles": "{tests/**,notebooks/**,scripts/**,data/**,logs/**,reports/**,models/final_cnn_model.keras,models/baseline_logreg.pkl,models/*.h5}"
+    "app.py": {
+      "includeFiles": "{config.yaml,src/**,assets/**,models/mnist_cnn.tflite}",
+      "excludeFiles": "{tests/**,notebooks/**,scripts/**,data/**,logs/**,reports/**,models/*.keras,models/*.pkl,models/*.h5}"
     }
   }
 }

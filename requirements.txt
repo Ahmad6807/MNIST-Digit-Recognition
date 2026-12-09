@@ -1,7 +1,10 @@
-numpy>=1.24,<3.0
-pandas>=2.0,<4.0
-tensorflow>=2.13
-opencv-python-headless>=4.8
-gradio>=6.0,<7.0
-fastapi>=0.115,<1.0
-pyyaml>=6.0
+# Runtime dependencies for the web app and CLI inference.
+# Training, evaluation and the tests also need requirements-dev.txt.
+numpy==2.5.5
+pandas==3.1.2
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+gradio==6.33.0
+fastapi==0.166.0
+pyyaml==6.0.4
+ai-edge-litert==2.4.1

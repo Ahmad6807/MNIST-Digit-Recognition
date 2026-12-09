@@ -44,14 +44,18 @@ def evaluate_model(model, x_test: np.ndarray, y_test_oh: np.ndarray,
     y_true = np.argmax(y_test_oh, axis=1)
 
     test_acc = accuracy_score(y_true, y_pred)
-    report_dict = classification_report(y_true, y_pred, target_names=class_names, output_dict=True)
-    cm = confusion_matrix(y_true, y_pred)
+    labels = list(range(len(class_names)))
+    report_dict = classification_report(y_true, y_pred, labels=labels,
+                                        target_names=class_names, output_dict=True,
+                                        zero_division=0)
+    cm = confusion_matrix(y_true, y_pred, labels=labels)
 
     misclassified = np.where(y_pred != y_true)[0].tolist()
 
     print(f"Test accuracy: {test_acc:.4f}")
     print("\nClassification Report:")
-    print(classification_report(y_true, y_pred, target_names=class_names))
+    print(classification_report(y_true, y_pred, labels=labels,
+                                target_names=class_names, zero_division=0))
 
     _plot_confusion_matrix(cm, class_names, str(save_path / "confusion_matrix.png"))
     _plot_error_examples(x_test, y_true, y_pred, misclassified,
@@ -179,7 +183,12 @@ if __name__ == "__main__":
     config = load_config(args.config)
 
     print("Loading data...")
-    data = load_mnist(source="tf", cache_dir=config["data"].get("cache_dir"))
+    data = load_mnist(
+        source=config["data"]["source"],
+        csv_train_path=config["data"].get("csv_train_path"),
+        csv_test_path=config["data"].get("csv_test_path"),
+        cache_dir=config["data"].get("cache_dir"),
+    )
 
     print("Preprocessing...")
     processed = preprocess_pipeline(

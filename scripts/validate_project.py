@@ -11,7 +11,9 @@ results = {"passed": 0, "failed": 0, "skipped": 0, "errors": []}
 
 # Test 1: Syntax check all .py files
 print("=== Syntax Check ===")
+SKIP_DIRS = {".git", ".venv", "venv", "env", "__pycache__"}
 for root, dirs, files in os.walk("."):
+    dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
     for fn in files:
         if fn.endswith(".py"):
             fp = os.path.join(root, fn)
@@ -53,7 +55,8 @@ expected_files = [
     "tests/test_data_loader.py", "tests/test_evaluate.py", "tests/test_predict.py",
     "tests/test_preprocess.py", "tests/test_train.py",
     "notebooks/EDA.ipynb", "scripts/generate_accessibility_templates.py",
-    "config.yaml", "requirements.txt", "README.md", ".gitignore",
+    "scripts/train_baseline.py", "config.yaml", "requirements.txt",
+    "requirements-dev.txt", "vercel.json", "README.md", ".gitignore",
     "conftest.py", "assets/accessibility/", "scripts/validate_imports.py"
 ]
 for f in expected_files:
@@ -74,11 +77,16 @@ print(f"  File structure: {sum(1 for f in expected_files if os.path.exists(f.rst
 print("=== Requirements ===")
 with open("requirements.txt") as f:
     pkgs = [l.strip() for l in f if l.strip() and not l.startswith("#")]
-if len(pkgs) >= 12:
+required_packages = ["numpy", "pandas", "tensorflow", "gradio", "pyyaml"]
+missing_packages = [
+    pkg for pkg in required_packages
+    if not any(line.lower().startswith(pkg) for line in pkgs)
+]
+if not missing_packages:
     results["passed"] += 1
 else:
     results["failed"] += 1
-    results["errors"].append(f"requirements.txt has {len(pkgs)} packages, expected >= 12")
+    results["errors"].append(f"requirements.txt missing: {', '.join(missing_packages)}")
 print(f"  {len(pkgs)} packages specified")
 
 # Test 5: Verify README sections

@@ -1,13 +1,14 @@
 import numpy as np
 from typing import Dict, Optional, Tuple
 from pathlib import Path
-from sklearn.model_selection import train_test_split
 
 
 def split_train_val(x_train: np.ndarray, y_train: np.ndarray,
                     val_size: int = 10000, stratify: bool = True,
                     random_state: int = 42) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Stratified split of training data into train and validation sets."""
+    from sklearn.model_selection import train_test_split
+
     return train_test_split(
         x_train, y_train,
         test_size=val_size,
@@ -34,7 +35,7 @@ def reshape_for_cnn(images: np.ndarray) -> np.ndarray:
 def one_hot_encode(labels: np.ndarray, num_classes: int = 10) -> np.ndarray:
     """Convert integer labels to one-hot encoded vectors."""
     import tensorflow as tf
-    return tf.keras.utils.to_categorical(labels, num_classes)
+    return tf.keras.utils.to_categorical(labels, num_classes).astype(np.float32)
 
 
 def preprocess_pipeline(x_train: np.ndarray, y_train: np.ndarray,

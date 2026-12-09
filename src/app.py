@@ -1,7 +1,8 @@
 """Gradio interface for drawing or uploading handwritten digits."""
 import sys
+import threading
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -17,10 +18,11 @@ from src.predict import load_model, predict_single_image
 from src.preprocess import generate_synthetic_digit, load_accessibility_templates
 
 
-config = None
+config = load_config()
 model = None
-model_load_error = None
+model_load_error: Optional[str] = None
 accessibility_templates = None
+_model_lock = threading.Lock()
 
 
 def _project_path(value: str) -> Path:
@@ -29,27 +31,44 @@ def _project_path(value: str) -> Path:
     return path if path.is_absolute() else PROJECT_ROOT / path
 
 
-def initialize() -> None:
-    """Load configuration and optional runtime assets."""
-    global config, model, model_load_error, accessibility_templates
-
-    config = load_config()
+def _web_model_path() -> Path:
+    """Use the small TFLite model when it exists, else the configured model."""
     inference_cfg = config.get("inference", {})
-    model_path = _project_path(inference_cfg.get("model_path", "models/best_cnn_model.keras"))
-    try:
-        model = load_model(str(model_path))
-        model_load_error = None
-        print(f"Model loaded successfully from {model_path}")
-    except Exception as exc:
-        model = None
-        model_load_error = f"Model unavailable. Train the CNN to enable predictions. ({exc})"
-        print(f"Warning: {model_load_error}", file=sys.stderr)
+    tflite_path = _project_path(inference_cfg.get("web_model_path", "models/mnist_cnn.tflite"))
+    if tflite_path.exists():
+        return tflite_path
+    return _project_path(inference_cfg.get("model_path", "models/best_cnn_model.keras"))
 
-    web_cfg = config.get("web", {})
-    accessibility_templates = None
-    if web_cfg.get("enable_accessibility", True):
+
+def get_model():
+    """Load the model once, on the first prediction request."""
+    global model, model_load_error
+    if model is not None or model_load_error is not None:
+        return model, model_load_error
+
+    with _model_lock:
+        if model is not None or model_load_error is not None:
+            return model, model_load_error
+        model_path = _web_model_path()
+        try:
+            model = load_model(str(model_path))
+            model_load_error = None
+            print(f"Model loaded successfully from {model_path}")
+        except Exception as exc:
+            model = None
+            model_load_error = f"Model unavailable. Train the CNN to enable predictions. ({exc})"
+            print(f"Warning: {model_load_error}", file=sys.stderr)
+    return model, model_load_error
+
+
+def get_templates() -> Dict[int, np.ndarray]:
+    """Load the accessibility digit templates once."""
+    global accessibility_templates
+    if accessibility_templates is None:
+        web_cfg = config.get("web", {})
         assets_dir = _project_path(web_cfg.get("accessibility_assets_dir", "assets/accessibility"))
         accessibility_templates = load_accessibility_templates(str(assets_dir))
+    return accessibility_templates
 
 
 def _empty_result(message: str = "") -> Tuple:
@@ -58,14 +77,15 @@ def _empty_result(message: str = "") -> Tuple:
 
 
 def _run_prediction(image: Optional[np.ndarray]) -> Tuple:
-    if model is None:
-        return _empty_result(model_load_error or "The model is not ready yet.")
+    current_model, load_error = get_model()
+    if current_model is None:
+        return _empty_result(load_error or "The model is not ready yet.")
     if image is None:
         return _empty_result("Draw a digit or choose an image first.")
 
     try:
         threshold = config.get("inference", {}).get("invert_threshold", 127)
-        result = predict_single_image(image, model, invert_threshold=threshold)
+        result = predict_single_image(image, current_model, invert_threshold=threshold)
         return _format_result(result)
     except Exception as exc:
         print(f"Inference error: {exc}", file=sys.stderr)
@@ -79,7 +99,7 @@ def classify_draw(canvas_img: Optional[np.ndarray]) -> Tuple:
         canvas_img = canvas_img.get("composite")
     if canvas_img is None or canvas_img.size == 0:
         return _empty_result("Draw a digit before classifying.")
-    blank_threshold = config.get("inference", {}).get("blank_threshold", 250) if config else 250
+    blank_threshold = config.get("inference", {}).get("blank_threshold", 250)
     if float(np.mean(canvas_img)) >= blank_threshold:
         return _empty_result("Draw a digit before classifying.")
     return _run_prediction(canvas_img)
@@ -89,7 +109,7 @@ def classify_upload(upload_img: Optional[np.ndarray]) -> Tuple:
     """Classify an uploaded image and enforce the configured size limit."""
     if upload_img is None:
         return _empty_result("Choose an image before classifying.")
-    max_size_mb = (config or {}).get("web", {}).get("max_file_size_mb", 10)
+    max_size_mb = config.get("web", {}).get("max_file_size_mb", 10)
     if upload_img.nbytes > max_size_mb * 1024 * 1024:
         return _empty_result(f"Image is too large. The limit is {max_size_mb} MB.")
     return _run_prediction(upload_img)
@@ -99,11 +119,12 @@ def accessibility_handler(digit_str: str) -> Tuple:
     """Predict from a supplied digit using local MNIST templates."""
     if not digit_str or len(digit_str) != 1 or digit_str not in "0123456789":
         return _empty_result("Enter one digit from 0 to 9.")
-    if model is None:
-        return _empty_result(model_load_error or "The model is not ready yet.")
+    current_model, load_error = get_model()
+    if current_model is None:
+        return _empty_result(load_error or "The model is not ready yet.")
     try:
-        synthetic = generate_synthetic_digit(int(digit_str), accessibility_templates or {})
-        probabilities = model.predict(synthetic, verbose=0)[0]
+        synthetic = generate_synthetic_digit(int(digit_str), get_templates())
+        probabilities = np.asarray(current_model.predict(synthetic, verbose=0), dtype=np.float32)[0]
         predicted_class = int(np.argmax(probabilities))
         return _format_result({
             "predicted_class": predicted_class,
@@ -141,8 +162,7 @@ def _format_result(result: dict) -> Tuple:
 
 
 def clear_result() -> Tuple:
-    message = f"⚠️ {model_load_error}" if model_load_error else ""
-    return None, "", pd.DataFrame({"Digit": [], "Probability": []}), gr.update(visible=False), message
+    return None, "", pd.DataFrame({"Digit": [], "Probability": []}), gr.update(visible=False), ""
 
 
 APP_CSS = """
@@ -161,15 +181,12 @@ APP_CSS = """
 
 def build_app() -> gr.Blocks:
     """Create the responsive digit recognition interface."""
-    global config
-    if config is None:
-        config = load_config()
     web_cfg = config.get("web", {})
     title = web_cfg.get("title", "MNIST Digit Recognizer")
 
     with gr.Blocks(title=title) as demo:
         gr.Markdown(f"# {title}\n<div class='app-subtitle'>Draw or upload a handwritten digit to see what the model predicts.</div>", elem_classes="app-header")
-        status = gr.Markdown(visible=bool(model_load_error), value=f"⚠️ {model_load_error}" if model_load_error else "")
+        status = gr.Markdown(value="")
 
         with gr.Row(equal_height=True):
             with gr.Column(scale=5):
@@ -222,7 +239,6 @@ def build_app() -> gr.Blocks:
     return demo
 
 
-initialize()
 demo = build_app()
 # Vercel's Python runtime imports this module and serves a top-level ASGI app.
 app = gr.mount_gradio_app(FastAPI(), demo, path="/")

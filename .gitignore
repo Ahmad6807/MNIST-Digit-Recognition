@@ -19,6 +19,8 @@ models/*.h5
 models/*.keras
 models/*.pkl
 models/*.onnx
+# Keep the deployed model in version control
+!models/best_cnn_model.keras
 
 # Logs
 logs/

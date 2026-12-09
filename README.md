@@ -62,7 +62,8 @@ python src/train.py --batch-size 64     # Override batch size
 ### 2. Train Baseline Model (for comparison)
 
 ```bash
-python -c "from src.baseline_model import train_baseline; import numpy as np; from src.data_loader import load_mnist; from src.preprocess import normalize; d=load_mnist(source='tf'); x_n=normalize(d['x_train'].reshape(-1,784)); x_t=normalize(d['x_test'].reshape(-1,784)); r=train_baseline(x_n,d['y_train'],x_t,d['y_test'])"
+python scripts/train_baseline.py
+python scripts/train_baseline.py --cv-folds 3   # Faster tuning
 ```
 
 ### 3. Evaluate
@@ -110,7 +111,9 @@ mnist-digit-recognition/
 │   └── EDA.ipynb            # Exploratory Data Analysis
 ├── reports/                 # Generated figures, metrics, comparisons
 ├── scripts/
-│   └── generate_accessibility_templates.py
+│   ├── generate_accessibility_templates.py
+│   ├── train_baseline.py    # Logistic Regression baseline training
+│   └── validate_project.py  # Project structure checks
 ├── src/
 │   ├── __init__.py
 │   ├── app.py               # Gradio web application

@@ -36,10 +36,8 @@ def train_baseline(x_train_flat: np.ndarray, y_train: np.ndarray,
 
     base_model = LogisticRegression(
         max_iter=1000,
-        multi_class='multinomial',
         solver='lbfgs',
         random_state=42,
-        n_jobs=-1
     )
 
     grid = GridSearchCV(

@@ -55,7 +55,7 @@ class TestPredict:
             predict_single_image(12345, model)
 
     def test_load_model_file_not_found(self):
-        with pytest.raises(SystemExit):
+        with pytest.raises(FileNotFoundError, match="Model not found"):
             load_model("nonexistent_path.keras")
 
     def test_preprocess_identical_cli_web(self):

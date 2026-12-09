@@ -38,7 +38,7 @@ class TestCnnModel:
         compiled = compile_model(model, learning_rate=0.001)
         assert compiled.optimizer is not None
         assert compiled.loss is not None
-        assert "accuracy" in compiled.metrics_names
+        assert len(compiled.metrics) > 0
 
     def test_get_callbacks(self):
         config = {

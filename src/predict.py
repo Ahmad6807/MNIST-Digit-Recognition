@@ -16,6 +16,8 @@ from src.preprocess import preprocess_for_web
 def load_model(model_path: str = "models/best_cnn_model.keras"):
     """Load a saved Keras model from disk."""
     path = Path(model_path)
+    if not path.is_absolute():
+        path = PROJECT_ROOT / path
     if not path.exists():
         raise FileNotFoundError(
             f"Model not found at {path}. Train the CNN first with: python src/train.py"

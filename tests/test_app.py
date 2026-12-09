@@ -45,7 +45,7 @@ class TestApp:
         assert max_size == 10 * 1024 * 1024
 
         # Simulate large file check
-        large_array = np.random.randint(0, 256, (1000, 1000, 3), dtype=np.uint8)
+        large_array = np.random.randint(0, 256, (2000, 2000, 3), dtype=np.uint8)
         large_size = large_array.nbytes
         assert large_size > max_size, f"{large_size} > {max_size}"
         small_array = np.random.randint(0, 256, (28, 28), dtype=np.uint8)
